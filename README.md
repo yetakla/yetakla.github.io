@@ -1,10 +1,14 @@
 # Yetakla
 
-Data analitikani o'zbek tilida, o'yin shaklida o'rganish uchun ilova.
+Yangi kasblarni o'zbek tilida, o'yin shaklida o'rganish uchun ilova. Yo'nalishlar: Data analitika va Product Management.
 
 **Sayt:** https://yetakla.github.io/
 
-## Kurs
+## Product Management
+
+12 bo'lim, 53 dars: PM roli → discovery → bozor va strategiya → prioritet va roadmap → UX va prototip → delivery → metrikalar → A/B testlar → growth va monetizatsiya → AI davridagi PM → stakeholder va launch → intervyu. O'qish uchun qo'llanma: `pm-qollanma.html` (`src` ichida `node pm/guide.js`).
+
+## Data analitika
 
 11 bo'lim, 59 dars: analitik fikrlash → Excel → statistika → SQL asoslari → SQL o'rta va ilg'or → ma'lumotlarni tozalash → Power BI → Tableau va Superset → Python → AI bilan ishlash → karyera.
 
@@ -22,7 +26,8 @@ Barcha misollar to'qima ma'lumotlarga asoslangan.
 - `src/` — manba fayllar:
   - `data.js` — namuna jadvallar
   - `formula.js` — Excel formula dvigateli
-  - `content.js` va `sections/` — kurs kontenti
+  - `content.js` va `sections/` — data analitika kontenti
+  - `pm/` — Product Management kontenti (`p0.js`…`p11.js`, `course.js` — yo'nalishlar ro'yxati)
   - `app.js` — ilova mantig'i
   - `style.css` — dizayn
 

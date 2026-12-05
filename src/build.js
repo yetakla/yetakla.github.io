@@ -1,10 +1,11 @@
 const fs=require('fs');
 const css=fs.readFileSync('style.css','utf8');
 const secs=fs.readdirSync('sections').filter(f=>f.endsWith('.js')).sort((a,b)=>parseInt(a.slice(1))-parseInt(b.slice(1))).map(f=>'sections/'+f);
-const js=['data.js','formula.js',...secs,'content.js','app.js'].map(f=>`<script>\n${fs.readFileSync(f,'utf8')}\n</script>`).join('\n');
+const pm=fs.existsSync('pm')?[...fs.readdirSync('pm').filter(f=>/^p\d+\.js$/.test(f)).sort((a,b)=>parseInt(a.slice(1))-parseInt(b.slice(1))).map(f=>'pm/'+f),'pm/course.js']:[];
+const js=['data.js','formula.js',...secs,'content.js',...pm,'app.js'].map(f=>`<script>\n${fs.readFileSync(f,'utf8')}\n</script>`).join('\n');
 const head=`<title>Yetakla — o'yin orqali o'rganing</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="description" content="Yangi kasb va ko'nikmalarni o'zbek tilida, o'yin orqali o'rganing. Birinchi yo'nalish: data analitika">
+<meta name="description" content="Yangi kasb va ko'nikmalarni o'zbek tilida, o'yin orqali o'rganing. Yo'nalishlar: data analitika va product management">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=JetBrains+Mono:wght@400;700&family=Nunito:wght@400;600;700;800;900&display=swap">
 <style>
@@ -23,7 +24,7 @@ console.log(fs.statSync('datayol.html').size);
 // Admin panel (faqat sayt uchun): kurs tuzilishi va Firebase konfiguratsiyasi bilan
 if(cfg&&fs.existsSync('admin.tpl.html')){
   const vm=require('vm');const ctx={};ctx.window=ctx;ctx.globalThis=ctx;vm.createContext(ctx);
-  for(const f of ['data.js','formula.js',...secs,'content.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
-  const outline=JSON.stringify(ctx.DY_COURSE.filter(s=>s.lessons.length&&!s.soon).map(s=>({id:s.id,t:s.title,l:s.lessons.map(l=>[l.id,l.title])})));
+  for(const f of ['data.js','formula.js',...secs,'content.js',...pm])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
+  const outline=JSON.stringify((ctx.DY_SUBJECTS?[].concat(...ctx.DY_SUBJECTS.map(x=>x.course)):ctx.DY_COURSE).filter(s=>s.lessons.length&&!s.soon).map(s=>({id:s.id,t:s.title,l:s.lessons.map(l=>[l.id,l.title])})));
   fs.writeFileSync('admin.html',fs.readFileSync('admin.tpl.html','utf8').replace('/*CFG*/',()=>cfg).replace('/*OUTLINE*/',()=>outline));
 }

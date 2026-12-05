@@ -1,7 +1,9 @@
 /* Yetakla — ilova mantig'i. Kontent: DY_COURSE (content.js), ma'lumot: DY_DATA (data.js), formula: DY_FORMULA (formula.js). */
 (function () {
   "use strict";
-  const COURSE = window.DY_COURSE, DATA = window.DY_DATA, F = window.DY_FORMULA;
+  const DATA = window.DY_DATA, F = window.DY_FORMULA;
+  const SUBJ = window.DY_SUBJECTS || [{ id: "data", title: "Data analitika", sub: "Excel, SQL, Power BI, Python", ic: "chart", color: "#1f9d55", course: window.DY_COURSE }];
+  let COURSE = SUBJ[0].course;
   const $app = document.getElementById("app");
   const KEY = "datayol_v1";
   const MASCOT = "Bilag'on"; // maskot ismi — bitta joyda
@@ -105,7 +107,7 @@
   }
 
   /* ---------- state ---------- */
-  const fresh = () => ({ v: 1, xp: 0, todayXp: 0, today: dayStr(), goal: null, streak: 0, bestStreak: 0, lastDay: null, hearts: 5, done: {}, lessonsDone: 0, pool: {}, badges: {}, sound: true, formulasOk: 0, reviewsOk: 0, onboarded: false, week: "", weekXp: 0, music: true, coins: 0, freezes: 0, quests: null, port: {}, refFrom: "", refBy: "", refClaimed: [], frozeNote: 0, days: {} });
+  const fresh = () => ({ v: 1, xp: 0, todayXp: 0, today: dayStr(), goal: null, streak: 0, bestStreak: 0, lastDay: null, hearts: 5, done: {}, lessonsDone: 0, pool: {}, badges: {}, sound: true, formulasOk: 0, reviewsOk: 0, onboarded: false, week: "", weekXp: 0, music: true, coins: 0, freezes: 0, quests: null, port: {}, refFrom: "", refBy: "", refClaimed: [], frozeNote: 0, days: {}, subj: "" });
   let S;
   function load() {
     try { const raw = localStorage.getItem(KEY); S = raw ? Object.assign(fresh(), JSON.parse(raw)) : fresh(); } catch (e) { S = fresh(); }
@@ -123,6 +125,7 @@
     if (rf) { if (!S.refBy && !S.refFrom) { S.refFrom = rf[1]; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* */ } } try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { /* */ } }
     backfillDays();
     rollDay();
+    useSubject(S.subj);
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* xotira yo'q — sessiyada saqlanadi */ } if (window.DY_CLOUD) try { window.DY_CLOUD.onSave(S); } catch (e) { /* bulut ixtiyoriy */ } }
   function shiftDay(str, n) { const [y, m, d] = str.split("-").map(Number); return dayStr(new Date(y, m - 1, d + n)); }
@@ -160,14 +163,23 @@
   }
 
   /* ---------- course index ---------- */
-  const LESSONS = []; const EX = {};
-  COURSE.forEach((sec, si) => sec.lessons.forEach((l, li) => {
-    LESSONS.push({ sec, si, l, li });
+  // Yo'nalishlar: COURSE va LESSONS — joriy yo'nalish; EX va LBYID — barcha yo'nalishlar
+  let LESSONS = []; const EX = {}, LBYID = {};
+  SUBJ.forEach(sj => sj.course.forEach(sec => sec.lessons.forEach(l => {
+    LBYID[l.id] = { l, sec, sj: sj.id };
     l.steps.forEach((st, i) => {
-      if (st.t === "case") st.steps.forEach((c, k) => { EX[`${l.id}_${i}_${k}`] = { st: caseStep(st, c, k), l }; });
-      else if (st.t !== "theory") EX[`${l.id}_${i}`] = { st, l };
+      if (st.t === "case") st.steps.forEach((c, k) => { EX[`${l.id}_${i}_${k}`] = { st: caseStep(st, c, k), l, sj: sj.id }; });
+      else if (st.t !== "theory") EX[`${l.id}_${i}`] = { st, l, sj: sj.id };
     });
-  }));
+  })));
+  const subjOf = id => SUBJ.find(x => x.id === id) || SUBJ[0];
+  const curSubj = () => subjOf(S && S.subj);
+  function useSubject(id) {
+    COURSE = subjOf(id).course; LESSONS = [];
+    COURSE.forEach((sec, si) => sec.lessons.forEach((l, li) => LESSONS.push({ sec, si, l, li })));
+  }
+  function setSubject(id) { S.subj = subjOf(id).id; useSubject(S.subj); save(); }
+  const subjProgress = sj => { const real = []; sj.course.forEach(sec => sec.lessons.forEach(l => { if (l.steps.length) real.push(l.id); })); const done = real.filter(isDone).length; return { done, total: real.length, pct: real.length ? Math.round(100 * done / real.length) : 0 }; };
   function caseStep(st, c, k) { return Object.assign({ t: "mc", context: { title: st.title, story: st.story, step: `${k + 1}/${st.steps.length}-qadam` }, use: st.use }, c); }
   function expand(l) {
     const q = [];
@@ -179,7 +191,7 @@
   }
   const isDone = id => !!S.done[id];
   // Xato savol takrorlashga "vaqti kelgan"mi: yangi xato — darhol, to'g'ri yechilgani — 1 / 3 kundan keyin
-  const dueIds = () => Object.keys(S.pool).filter(k => EX[k] && (!S.pool[k].day || S.pool[k].day <= dayStr()));
+  const dueIds = () => Object.keys(S.pool).filter(k => EX[k] && EX[k].sj === curSubj().id && (!S.pool[k].day || S.pool[k].day <= dayStr()));
   function lessonState(idx) {
     const { l } = LESSONS[idx];
     if (isDone(l.id)) return "done";
@@ -187,7 +199,8 @@
     if (idx === 0 || isDone(LESSONS[idx - 1].l.id)) return "current";
     return "locked";
   }
-  const secDone = sid => COURSE.find(s => s.id === sid).lessons.every(l => isDone(l.id));
+  const secById = sid => { for (const sj of SUBJ) { const x = sj.course.find(s => s.id === sid); if (x) return x; } return null; };
+  const secDone = sid => { const x = secById(sid); return !!x && x.lessons.every(l => isDone(l.id)); };
 
   /* ---------- badges ---------- */
   const BADGES = [
@@ -217,9 +230,14 @@
     { id: "s7", name: "BI sayyohi", desc: "Tableau va Superset bo'limini tugating", ic: "map", c: "#2f6fdb" },
     { id: "s8", name: "Pythonchi", desc: "Python bilan tahlil bo'limini tugating", ic: "book", c: "#7c5cff" },
     { id: "s9", name: "AI hamkori", desc: "AI bilan ishlash bo'limini tugating", ic: "bolt", c: "#d9488f" },
-    { id: "s10", name: "Ishga tayyor", desc: "Karyera bo'limini tugating", ic: "trophy", c: "#1f9d55" }
+    { id: "s10", name: "Ishga tayyor", desc: "Karyera bo'limini tugating", ic: "trophy", c: "#1f9d55" },
+    { id: "p1", name: "Mijozni tinglovchi", desc: "PM: Discovery bo'limini tugating", ic: "target", c: "#0e9384" },
+    { id: "p6", name: "Metrika ko'zi", desc: "PM: Metrikalar bo'limini tugating", ic: "chart", c: "#1f9d55" },
+    { id: "p7", name: "Eksperimentator", desc: "PM: A/B test bo'limini tugating", ic: "repeat", c: "#c9a400" },
+    { id: "p9", name: "AI PM", desc: "PM: AI davridagi PM bo'limini tugating", ic: "bolt", c: "#8f5cd6" },
+    { id: "p11", name: "PM ishga tayyor", desc: "PM: Intervyu bo'limini tugating", ic: "trophy", c: "#c2410c" }
   ];
-  const SEC_BADGE = { s0: "s0", s1: "s1", s2: "s2", s3: "s3", s4: "join", s5: "s5", s6: "s6", s7: "s7", s8: "s8", s9: "s9", s10: "s10" };
+  const SEC_BADGE = { s0: "s0", s1: "s1", s2: "s2", s3: "s3", s4: "join", s5: "s5", s6: "s6", s7: "s7", s8: "s8", s9: "s9", s10: "s10", p1: "p1", p6: "p6", p7: "p7", p9: "p9", p11: "p11" };
   let toastQ = [];
   function award(id) { if (S.badges[id]) return; S.badges[id] = Date.now(); toastQ.push(id); }
   function checkBadges() {
@@ -227,7 +245,7 @@
     if (S.streak >= 3) award("streak3"); if (S.streak >= 7) award("streak7");
     if (S.xp >= 100) award("xp100"); if (S.xp >= 500) award("xp500");
     if (S.formulasOk >= 10) award("formula10"); if (S.reviewsOk >= 10) award("review10");
-    COURSE.forEach(sec => { const b = SEC_BADGE[sec.id]; if (b && sec.lessons.length && !sec.soon && secDone(sec.id) && !sec.lessons.some(l => S.done[l.id] && S.done[l.id].skip)) award(b); });
+    SUBJ.forEach(sj => sj.course.forEach(sec => { const b = SEC_BADGE[sec.id]; if (b && sec.lessons.length && !sec.soon && secDone(sec.id) && !sec.lessons.some(l => S.done[l.id] && S.done[l.id].skip)) award(b); }));
   }
   let toastOn = false;
   function flushToasts() {
@@ -719,7 +737,7 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
   const OFFS = [0, 52, 84, 52, 0, -52, -84, -52];
   function mapHTML() {
     const poolN = dueIds().length;
-    let h = `<div class="map wrap"><div class="maphead"><button class="back" data-tab="home" aria-label="Asosiyga qaytish">${I.back}<span>Asosiy</span></button><b>Data analitika</b></div>`;
+    let h = `<div class="map wrap"><div class="maphead"><button class="back" data-tab="home" aria-label="Asosiyga qaytish">${I.back}<span>Asosiy</span></button><b>${esc(curSubj().title)}</b></div>`;
     h += `<div class="practice-cta">${I.repeat.replace("<svg", '<svg style="width:30px;height:30px;color:var(--sky);flex:none"')}<p><b>Takrorlash mashqi</b>${poolN ? `${poolN} ta xato savol sizni kutyapti. Har to'g'ri javob +1 ❤️` : "O'tilgan darslardan savollar. Har to'g'ri javob +1 ❤️"}</p><button class="btn sky sm" data-act="practice">Boshlash</button></div>`;
     COURSE.forEach((sec, si) => {
       const locked = sec.soon; const nDone = sec.lessons.filter(l => isDone(l.id)).length;
@@ -830,7 +848,8 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
         ${canInstall() ? row("Telefonga o'rnatish", "Ilovadek ochiladi, internetsiz ham ishlaydi", `<button class="btn sm" data-act="install">O'rnatish</button>`) : ""}
       </div>
       ${badgesHTML()}
-      <div class="card about"><b>Kurs haqida</b><p class="muted">11 bo'lim: analitik fikrlash → Excel → statistika → SQL → tozalash → Power BI → Tableau va Superset → Python → AI → karyera. Barcha misollar to'qima ma'lumotlar. ${u ? "Progress hisobingizda saqlanadi." : "Progress shu brauzerda saqlanadi."}</p>
+      <div class="card about"><b>Kurs haqida: ${esc(curSubj().title)}</b><p class="muted">${esc(curSubj().about || "")} ${u ? "Progress hisobingizda saqlanadi." : "Progress shu brauzerda saqlanadi."}</p>
+        ${curSubj().guide ? `<div class="row"><a class="btn sm" href="${esc(curSubj().guide)}" target="_blank" rel="noopener" style="text-decoration:none">📖 O'qish uchun qo'llanma</a></div>` : ""}
         <div class="row">${modal === "reset" ? `<button class="btn red sm" data-act="reset-yes">Ha, hammasini o'chir</button><button class="btn ghost sm" data-act="reset-no">Bekor</button>` : `<button class="btn ghost sm" data-act="reset">Progressni tozalash</button>`}</div></div>
     </div>`;
   }
@@ -865,7 +884,7 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
     const say = froze ? `❄️ Olov himoyasi ${S.streak} kunlik olovingizni saqlab qoldi!` : met ? "Bugungi maqsad bajarildi. Barakalla!" : S.todayXp ? `Maqsadga ${g - S.todayXp} XP qoldi.` : S.streak ? "Olovni o'chirmang: bugun bitta dars yetarli." : "Bugun bitta dars bilan boshlaymiz.";
     return `<div class="page wrap home">
       <div class="hello">${mascot(met ? "happy" : "ok")}<div class="say"><b>${esc(hello)}</b><span>${say}</span></div></div>
-      ${nx ? `<button class="cont" style="--c:${nx.sec.color}" data-start="${nx.l.id}"><span class="eyebrow">${nx.si}-bo'lim · ${esc(nx.sec.title)}</span><b>${esc(nx.l.title)}</b><span class="go">${done ? "Davom etish" : "Boshlash"}</span></button>`
+      ${nx ? `<button class="cont" style="--c:${nx.sec.color}" data-start="${nx.l.id}"><span class="eyebrow">${SUBJ.length > 1 ? esc(curSubj().title) + " · " : ""}${nx.si}-bo'lim</span><b>${esc(nx.l.title)}</b><span class="go">${done ? "Davom etish" : "Boshlash"}</span></button>`
         : `<div class="card cont-done"><b>Kurs tugatildi! 🎉</b><span class="muted">Takrorlash mashqlari bilan bilimni mustahkamlang.</span></div>`}
       ${installHTML()}
       ${poolN ? `<button class="card course mist" data-act="mistakes"><span class="ic">${I.repeat}</span><span class="txt"><b>Xatolar ustida ishlash</b><small>${poolN} ta savolni qayta mashq qiling · +1 ❤️ har to'g'ri javobga</small></span><span class="chev">›</span></button>` : ""}
@@ -876,7 +895,7 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
       </div>
       ${questsHTML()}
       <h3>Yo'nalishlar</h3>
-      <button class="card course" data-tab="map"><span class="ic">${I.chart}</span><span class="txt"><b>Data analitika</b><small>${done}/${total} dars · ${pct}%</small><i class="bar"><i style="width:${pct}%"></i></i></span><span class="chev">›</span></button>
+      ${SUBJ.map(sj => { const p = subjProgress(sj), on = sj.id === curSubj().id; return `<button class="card course${on ? " on" : ""}" data-act="subj" data-subj="${sj.id}" style="--c:${sj.color}"><span class="ic" style="background:${sj.color}">${I[sj.ic] || I.chart}</span><span class="txt"><b>${esc(sj.title)}</b><small>${p.done}/${p.total} dars · ${p.pct}%${on ? " · hozirgi" : ""}</small><i class="bar"><i style="width:${p.pct}%;background:${sj.color}"></i></i></span><span class="chev">›</span></button>`; }).join("")}
       <div class="card course soon"><span class="ic">${I.lock}</span><span class="txt"><b>Yangi yo'nalishlar</b><small>Tez kunda</small></span></div>
     </div>`;
   }
@@ -948,7 +967,7 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
       $app.innerHTML = `<div class="layer"><div class="center">${mascot("think", "float")}
         <h1 class="g">Nimani o'rganmoqchisiz?</h1><p>Yo'nalishni tanlang. Keyinroq boshqasini ham qo'shishingiz mumkin.</p>
         <div class="dirs">
-          <button class="card course" data-act="onb-dir"><span class="ic">${I.chart}</span><span class="txt"><b>Data analitika</b><small>Excel, SQL, Power BI, Python</small></span><span class="chev">›</span></button>
+          ${SUBJ.map(sj => `<button class="card course" data-act="onb-dir" data-subj="${sj.id}"><span class="ic" style="background:${sj.color}">${I[sj.ic] || I.chart}</span><span class="txt"><b>${esc(sj.title)}</b><small>${esc(sj.sub)}</small></span><span class="chev">›</span></button>`).join("")}
           <div class="card course soon"><span class="ic">${I.lock}</span><span class="txt"><b>Yangi yo'nalishlar</b><small>Tez kunda qo'shiladi</small></span></div>
         </div></div></div>`;
       return;
@@ -966,10 +985,13 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
 
   /* ---------- lesson session ---------- */
   function startLesson(id) {
-    const idx = LESSONS.findIndex(x => x.l.id === id); const { l, sec } = LESSONS[idx];
+    let idx = LESSONS.findIndex(x => x.l.id === id);
+    if (idx < 0 && LBYID[id]) { setSubject(LBYID[id].sj); idx = LESSONS.findIndex(x => x.l.id === id); }
+    if (idx < 0) return renderHome();
+    const { l, sec } = LESSONS[idx];
     if (S.hearts <= 0) { renderNoHearts(); return; }
     const q = expand(l);
-    const due = Object.entries(S.pool).filter(([k, v]) => v.due <= S.lessonsDone && EX[k] && EX[k].l.id !== l.id).slice(0, 2);
+    const due = Object.entries(S.pool).filter(([k, v]) => v.due <= S.lessonsDone && EX[k] && EX[k].sj === curSubj().id && EX[k].l.id !== l.id).slice(0, 2);
     due.forEach(([k]) => q.push(Object.assign({ id: k, review: true }, EX[k].st)));
     pyWarm(q);
     session = { kind: "lesson", l, sec, q, i: 0, total: q.filter(s => s.t !== "theory").length, firstOk: 0, wrongIds: new Set(), seen: new Set(), t0: Date.now(), xp: 0, retry: S.done[l.id] ? true : false };
@@ -987,7 +1009,7 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
     const doneLessons = LESSONS.filter(x => isDone(x.l.id)).map(x => x.l.id);
     const extra = Object.keys(EX).filter(k => doneLessons.includes(EX[k].l.id) && !ids.includes(k));
     ids = shuffle(ids).slice(0, 6).concat(shuffle(extra)).slice(0, 6);
-    if (ids.length < 3) ids = ids.concat(shuffle(Object.keys(EX).filter(k => EX[k].l.id === "s0l1" && !ids.includes(k)))).slice(0, 6);
+    if (ids.length < 3) ids = ids.concat(shuffle(Object.keys(EX).filter(k => EX[k].l.id === COURSE[0].lessons[0].id && !ids.includes(k)))).slice(0, 6);
     session = { kind: "practice", l: { id: "practice", title: "Takrorlash", simple: "Bu yerda oldingi darslardagi savollar qaytadan chiqadi. Har bir to'g'ri javob bitta jon qaytaradi." }, sec: { color: "#2f6fdb" }, q: ids.map(k => Object.assign({ id: k, review: true }, EX[k].st)), i: 0, total: ids.length, firstOk: 0, wrongIds: new Set(), seen: new Set(), t0: Date.now(), xp: 0 };
     renderStep();
   }
@@ -1397,7 +1419,7 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
     const t = dayStr();
     if (!S.quests || S.quests.day !== t) {
       let h = 7; for (const c of t) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-      const rest = ["perfect", "xp30", "review", "combo"]; if (S.formulasOk > 0 || S.badges.first_sql) rest.push("live");
+      const rest = ["perfect", "xp30", "review", "combo"]; if ((S.formulasOk > 0 || S.badges.first_sql) && curSubj().id === "data") rest.push("live");
       const ids = [(S.goal || 20) >= 50 ? "lesson2" : "lesson1"];
       while (ids.length < 3) { ids.push(rest.splice(h % rest.length, 1)[0]); h = Math.floor(h / 5) + 11; }
       S.quests = { day: t, ids, p: {}, got: {} };
@@ -1478,13 +1500,13 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
   /* ---------- portfolio (yakuniy loyiha hisoboti) ---------- */
   const FINAL = "s10l5";
   function portfolioCard() {
-    if (!LESSONS.some(x => x.l.id === FINAL)) return "";
+    if (!LBYID[FINAL] || (curSubj().id !== "data" && !isDone(FINAL))) return "";
     const done = isDone(FINAL);
     return `<div class="card portf"><div class="pf-row"><span class="ic">💼</span><span class="txt"><b>Portfolio loyiham</b><small>${done ? "“Mijozlar qiymati” tahlili: sizning SQL so'rovlaringiz, natijalar va xulosalar." : "Yakuniy loyihani (10-bo'lim) tugatsangiz, shu yerda tayyor portfolio hisobotingiz paydo bo'ladi."}</small></span>${done ? "" : `<span class="lockic">${I.lock}</span>`}</div>
       ${done ? `<div class="row"><button class="btn sm" data-act="port-html">Hisobot</button><button class="btn ghost sm" data-act="port-md">README.md</button></div><small id="portst" class="muted"></small>` : ""}</div>`;
   }
   async function buildPortfolio() {
-    const L = LESSONS.find(x => x.l.id === FINAL).l, steps = expand(L);
+    const L = LBYID[FINAL].l, steps = expand(L);
     const theory = L.steps.find(s => s.t === "theory"), cas = L.steps.find(s => s.t === "case");
     const out = [];
     for (const s of steps.filter(s => s.t === "sql")) {
@@ -1592,7 +1614,8 @@ ${P.out.map((o, i) => `<h2>${i + 1}. ${esc(o.task)}</h2><pre>${esc(o.sql)}</pre>
     if (t.dataset.ogoal) { S.goal = +t.dataset.ogoal; renderOnboard(2); return; }
     const a = t.dataset.act;
     if (a === "onb-next") return renderOnboard("dir");
-    if (a === "onb-dir") return renderOnboard(2);
+    if (a === "onb-dir") { if (t.dataset.subj) { S.subj = subjOf(t.dataset.subj).id; useSubject(S.subj); } return renderOnboard(2); }
+    if (a === "subj") { setSubject(t.dataset.subj); tab = "map"; hpush({ tab }); openLesson = null; renderHome(); window.scrollTo(0, 0); return; }
     if (a === "onb-done") { S.onboarded = true; save(); return renderHome(); }
     if (a === "check") return submit();
     if (a === "next") return next();
@@ -1646,9 +1669,9 @@ ${P.out.map((o, i) => `<h2>${i + 1}. ${esc(o.task)}</h2><pre>${esc(o.sql)}</pre>
   if (S.photo && !S.photoSm) thumbOf(S.photo).then(t => { S.photoSm = t; save(); });
   try { history.replaceState({ tab: "home" }, ""); } catch (e) { /* iframe */ }
   if (!S.onboarded) renderOnboard(1); else renderHome();
-  window.DY_APP = { state: () => S, startLesson, cur: () => session && session.q[session.i], version: "1.3", musicOn: () => !!mTimer && !mOff,
+  window.DY_APP = { state: () => S, startLesson, setSubject: id => { setSubject(id); if (!session) renderHome(); }, cur: () => session && session.q[session.i], version: "1.3", musicOn: () => !!mTimer && !mOff,
     gift, quests: () => quests(),
-    replaceState(ns) { S = Object.assign(fresh(), ns); backfillDays(); rollDay(); save(); if (!session) renderHome(); },
+    replaceState(ns) { S = Object.assign(fresh(), ns); backfillDays(); rollDay(); useSubject(S.subj); save(); if (!session) renderHome(); },
     refresh() {
       if (pendingStart && window.DY_CLOUD && window.DY_CLOUD.user()) { const id = pendingStart; pendingStart = null; closeSheet(); beginLesson(id); return; }
       if (!session && S.onboarded) renderHome();

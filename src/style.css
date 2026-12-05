@@ -381,6 +381,7 @@ i.bar > i { display: block; height: 100%; border-radius: 4px; background: var(--
 .course .txt i.bar > i { background: var(--green); }
 .course .chev { font-size: 28px; color: var(--muted); line-height: 1; }
 .course.soon { border-style: dashed; opacity: .75; }
+.course.on { border-color: var(--c, var(--green)); }
 .course.soon .ic { background: var(--surface-2); color: var(--muted); }
 /* xarita sarlavhasi */
 .maphead { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
