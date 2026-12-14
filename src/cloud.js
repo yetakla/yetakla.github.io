@@ -4,8 +4,13 @@
   const FIREBASE_CONFIG = g.YETAKLA_FIREBASE || null;
   if (!FIREBASE_CONFIG) return;
   const V = "10.12.2", CDN = "https://www.gstatic.com/firebasejs/" + V + "/";
+  // Oldin kirgan foydalanuvchi: Firebase yuklanguncha "Google bilan kirish" ko'rsatilmaydi
+  const HINT = "yt_auth";
+  const hint = { get: () => { try { return localStorage.getItem(HINT) === "1"; } catch (e) { return false; } }, set: on => { try { on ? localStorage.setItem(HINT, "1") : localStorage.removeItem(HINT); } catch (e) { /* */ } } };
+  let known = false, knownTimer = null;
   let fb = null, auth = null, db = null, user = null, tgOn = false, pushCfg = null, fcache = null, refIds = [], status = "idle", timer = null, ready = false, pending = null, isNew = false, bTimer = null, bLast = 0, bSent = "", bcache = null;
 
+  const GIC = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h5.9c-.3 1.4-1 2.5-2.2 3.3v2.7h3.6c2-1.9 3.2-4.7 3.2-8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.6H2.1v2.8C3.9 20.6 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.8 14.1c-.2-.7-.4-1.4-.4-2.1s.1-1.4.4-2.1V7.1H2.1C1.4 8.6 1 10.2 1 12s.4 3.4 1.1 4.9l3.7-2.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2C17.5 2.1 15 1 12 1 7.7 1 3.9 3.4 2.1 7.1l3.7 2.8c.9-2.6 3.3-4.5 6.2-4.5z"/></svg>`;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const refresh = () => { if (g.DY_APP && g.DY_APP.refresh) g.DY_APP.refresh(); };
   const setStatus = s => { status = s; const el = document.getElementById("cloudst"); if (el) el.textContent = label(); };
@@ -44,7 +49,12 @@
     if (fb) return fb;
     const [app, au, fs] = await Promise.all([import(CDN + "firebase-app.js"), import(CDN + "firebase-auth.js"), import(CDN + "firebase-firestore.js")]);
     const inst = app.initializeApp(FIREBASE_CONFIG);
-    auth = au.getAuth(inst); db = fs.getFirestore(inst);
+    // Kirish holati avval localStorage'da saqlanadi: iPhone'dagi "Bosh ekran" ilovasida IndexedDB
+    // ba'zan ishga tushishda ochilmay qoladi va Firebase foydalanuvchini "chiqib ketgan" deb biladi.
+    // Eski (IndexedDB'dagi) kirishlar Firebase tomonidan avtomatik ko'chiriladi.
+    try { auth = au.initializeAuth(inst, { persistence: [au.browserLocalPersistence, au.indexedDBLocalPersistence], popupRedirectResolver: au.browserPopupRedirectResolver }); }
+    catch (e) { auth = au.getAuth(inst); }
+    db = fs.getFirestore(inst);
     fb = { au, fs };
     return fb;
   }
@@ -166,20 +176,26 @@
       if (!user || !ready) return;
       pending = st; clearTimeout(timer); timer = setTimeout(push, 2500);
     },
+    waiting: () => !user && !known && hint.get(),
     card() {
+      if (!user && !known && hint.get()) {
+        return `<div class="card cloud acct"><div class="cl-row"><span class="g-ic">${GIC}</span><div class="cl-info"><b>Google hisobi</b><small id="cloudst">Ulanmoqda…</small></div></div></div>`;
+      }
       if (user) {
-        return `<div class="card cloud acct"><div class="cl-row"><span class="g-ic"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h5.9c-.3 1.4-1 2.5-2.2 3.3v2.7h3.6c2-1.9 3.2-4.7 3.2-8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.6H2.1v2.8C3.9 20.6 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.8 14.1c-.2-.7-.4-1.4-.4-2.1s.1-1.4.4-2.1V7.1H2.1C1.4 8.6 1 10.2 1 12s.4 3.4 1.1 4.9l3.7-2.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2C17.5 2.1 15 1 12 1 7.7 1 3.9 3.4 2.1 7.1l3.7 2.8c.9-2.6 3.3-4.5 6.2-4.5z"/></svg></span><div class="cl-info"><b>Google hisobi</b><small id="cloudst">${label() || "Progress saqlanmoqda"}</small></div><button class="btn ghost sm danger" data-act="cloud-logout">Chiqish</button></div></div>`;
+        return `<div class="card cloud acct"><div class="cl-row"><span class="g-ic">${GIC}</span><div class="cl-info"><b>Google hisobi</b><small id="cloudst">${label() || "Progress saqlanmoqda"}</small></div><button class="btn ghost sm danger" data-act="cloud-logout">Chiqish</button></div></div>`;
       }
       return `<div class="card cloud"><h3>Progressni saqlang</h3><p class="muted" style="margin:6px 0 12px">Hisobga kirsangiz, progressingiz telefon va kompyuterda bir xil bo'ladi va hech qachon yo'qolmaydi.</p><button class="btn gbtn" data-act="cloud-login"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#4285F4" d="M22.5 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h5.9c-.3 1.4-1 2.5-2.2 3.3v2.7h3.6c2-1.9 3.2-4.7 3.2-8z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.6H2.1v2.8C3.9 20.6 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.8 14.1c-.2-.7-.4-1.4-.4-2.1s.1-1.4.4-2.1V7.1H2.1C1.4 8.6 1 10.2 1 12s.4 3.4 1.1 4.9l3.7-2.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2C17.5 2.1 15 1 12 1 7.7 1 3.9 3.4 2.1 7.1l3.7 2.8c.9-2.6 3.3-4.5 6.2-4.5z"/></svg><span>Google bilan kirish</span></button><small id="cloudst" class="muted" style="display:block;margin-top:8px">${label()}</small></div>`;
     },
     async start() {
+      // Internet yo'q yoki juda sekin bo'lsa, 12 soniyadan keyin oddiy (mahalliy) holatga o'tamiz
+      knownTimer = setTimeout(() => { if (!known) { known = true; refresh(); } }, 12000);
       try {
         await load();
         fb.au.onAuthStateChanged(auth, async u => {
-          user = u; ready = false;
+          user = u; ready = false; known = true; clearTimeout(knownTimer); hint.set(!!u);
           if (u) { refresh(); await pull(); refresh(); } else { setStatus("idle"); refresh(); }
         });
-      } catch (e) { /* internet yo'q — mahalliy rejim */ }
+      } catch (e) { /* internet yo'q — mahalliy rejim */ clearTimeout(knownTimer); if (!known) { known = true; refresh(); } }
     }
   };
 
