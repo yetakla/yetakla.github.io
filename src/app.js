@@ -833,7 +833,7 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
       <div class="phero">
         <button class="pav" data-act="photo-edit" style="--t:${cur[2]}" aria-label="Profil rasmini o'zgartirish">${photoSrc() ? `<img src="${esc(photoSrc())}" alt="" referrerpolicy="no-referrer">` : emoOf(S.photo) ? `<span class="emo" style="background:${emoOf(S.photo)[1]}">${emoOf(S.photo)[0]}</span>` : nm ? esc(nm[0].toUpperCase()) : mascot("happy")}<span class="cam">📷</span></button>
         <button class="pname" data-act="name-edit"><span class="nm ${nm ? "" : "empty"}">${nm ? esc(nm) : "Ismingizni kiriting"}</span><span class="pen">${I.pen}</span></button>
-        <div class="pmeta"><span class="tier" style="--t:${cur[2]}">${cur[0]} liga</span><span class="acct ${u ? "on" : ""}">${u ? "Hisob ulangan ✓" : "Mehmon rejimi"}</span></div>
+        <div class="pmeta"><span class="tier" style="--t:${cur[2]}">${cur[0]} liga</span><span class="acct ${u ? "on" : ""}">${u ? "Hisob ulangan ✓" : C && C.waiting && C.waiting() ? "Ulanmoqda…" : "Mehmon rejimi"}</span></div>
       </div>
       <div class="pstats">${tile("⚡", S.xp, "Jami XP")}${tile("🔥", S.streak, "Joriy olov", "streak")}${tile("📚", S.lessonsDone, "Darslar")}${tile("🏆", S.bestStreak, "Rekord olov", "streak")}</div>
       ${C ? C.card() : ""}
@@ -913,6 +913,7 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
     const C = window.DY_CLOUD, left = 7 - ((new Date().getDay() + 6) % 7);
     let body;
     if (!C) body = `<div class="card muted">Reyting saytda ishlaydi. Bu yerda progress faqat shu qurilmada.</div>`;
+    else if (!C.user() && C.waiting && C.waiting()) body = `<div class="card rank-in">${mascot("think")}<b>Hisobingizga ulanmoqda…</b></div>`;
     else if (!C.user()) body = `<div class="card rank-in">${mascot("think")}<b>Reytingga qo'shiling</b><p class="muted">Google bilan kiring: haftalik XP'ingiz boshqalar bilan solishtiriladi, progressingiz ham saqlanib qoladi.</p><button class="btn gbtn" data-act="cloud-login"><span>Google bilan kirish</span></button><small id="cloudst" class="muted"></small></div>`;
     else body = `<div class="seg" role="tablist"><button class="${rankView === "all" ? "on" : ""}" data-act="rv-all" role="tab">Hammasi</button><button class="${rankView === "fr" ? "on" : ""}" data-act="rv-fr" role="tab">Do'stlar</button></div><div id="rankbox">${rankView === "fr" ? friendRows(C.friendsCache && C.friendsCache()) : rankRows(C.boardCache())}</div>`;
     return `<div class="page wrap"><div class="rank-head"><h2>Haftalik reyting</h2><span class="muted">${left === 7 ? "Yangi hafta bugun boshlandi" : `Hafta tugashiga ${left} kun`} · Siz: ${S.weekXp || 0} XP</span></div>${body}</div>`;
@@ -1725,7 +1726,7 @@ ${P.out.map((o, i) => `<h2>${i + 1}. ${esc(o.task)}</h2><pre>${esc(o.sql)}</pre>
     if (t.dataset.lesson) { openLesson = openLesson === t.dataset.lesson ? null : t.dataset.lesson; renderHome(); return; }
     if (t.dataset.start) {
       openLesson = null; const C = window.DY_CLOUD;
-      if (C && !C.user() && S.askDay !== dayStr()) { askSignup(t.dataset.start); return; }
+      if (C && !C.user() && !(C.waiting && C.waiting()) && S.askDay !== dayStr()) { askSignup(t.dataset.start); return; }
       beginLesson(t.dataset.start); return;
     }
     if (t.dataset.goal) { S.goal = +t.dataset.goal; save(); renderHome(); return; }
