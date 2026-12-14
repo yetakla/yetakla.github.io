@@ -1,10 +1,10 @@
 /* Yetakla bildirishnomalari (Web Push), Duolingo uslubida.
-   GitHub Actions har 15 daqiqada ishga tushiradi (tg-remind.yml). Vaqt — Toshkent (UTC+5).
+   GitHub Actions ishga tushiradi (tg-remind.yml: cron + tashqi cron'dan repository_dispatch). Vaqt — Toshkent (UTC+5).
    Turlar (foydalanuvchi Profil → Bildirishnomalar'da tanlaydi, users/{uid}.push):
      streak — tanlangan soatda, bugun dars qilinmagan bo'lsa
      quest  — 13:00 da, kunlik vazifalar tugallanmagan bo'lsa
      mist   — 13:00 da, vazifalar tugagan, lekin 3+ xato savol takrorlashni kutayotgan bo'lsa
-     rank   — 12:00 va 18:00 da, haftalik reytingda kimdir o'tib ketgan bo'lsa (kuniga 1 marta)
+     rank   — 10:00–22:00 oralig'ida (har ~2 soatda tekshiriladi), kimdir o'tib ketsa (kuniga 1 marta)
      week   — yakshanba 19:00 da haftalik natija
    VAPID kalitlari birinchi ishga tushishda yaratiladi va Firestore meta/vapid ga yoziladi
    (faqat server o'qiy oladi). Ochiq kalit saytdagi push-key.json fayliga yoziladi. */
@@ -12,8 +12,7 @@ const fs = require("fs");
 const path = require("path");
 
 const SITE = "https://yetakla.github.io/";
-const QUEST_H = 13, RANK_H = [12, 18], WEEK_H = 19;
-const HOURS = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+const QUEST_H = 13, WEEK_H = 19;
 const KEY_FILE = path.join(__dirname, "..", "push-key.json");
 
 const pad = n => String(n).padStart(2, "0");
@@ -68,15 +67,9 @@ function weekMsg(name, s, T, rank) {
   return { t: "📊 Haftalik natijangiz", b: `${xp} XP${rank ? ` · ${rank}-o'rin` : ""}${streak ? ` · 🔥 ${streak} kun` : ""}. Ertaga yangi hafta — natijani oshiramiz!`, tag: "week" };
 }
 
-// Qaysi bosqichlar hozir bajarilishi kerak (o'tib ketgan bo'lsa ham 1 soat ichida yetib olamiz)
-function dueSlots(T, done) {
-  const out = [], fresh = h => T.hour >= h && T.hour - h <= 1;
-  for (const h of HOURS) if (fresh(h)) out.push({ key: `${T.day}:s${h}`, kind: "streak", h });
-  if (fresh(QUEST_H)) out.push({ key: `${T.day}:q`, kind: "quest" });
-  for (const h of RANK_H) if (fresh(h)) out.push({ key: `${T.day}:r${h}`, kind: "rank" });
-  if (T.dow === 0 && fresh(WEEK_H)) out.push({ key: `${T.day}:w`, kind: "week" });
-  return out.filter(x => !done[x.key]);
-}
+// GitHub'ning rejali ishga tushishi kechikishi mumkin, shuning uchun "oyna" mantig'i:
+// ish qachon ishga tushsa ham, vaqti kelgan va bugun hali yuborilmagan eslatmalar yuboriladi.
+const RANK_FROM = 10, RANK_TO = 22, RANK_EVERY = 2, LAST_H = 23;
 
 async function run({ db, FieldValue, send, now, log = console.log, writeKeyFile = true, webpush }) {
   const T = tashkent(now);
@@ -93,22 +86,23 @@ async function run({ db, FieldValue, send, now, log = console.log, writeKeyFile 
     if (!fs.existsSync(KEY_FILE) || fs.readFileSync(KEY_FILE, "utf8") !== want) { fs.writeFileSync(KEY_FILE, want); log("push-key.json yangilandi"); }
   }
   webpush.setVapidDetails("https://yetakla.github.io", vapid.pub, vapid.priv);
+  if (T.hour < 7) return { sent: 0 }; // tunda hech narsa yubormaymiz
 
-  // 2) Bosqichlar
+  // 2) Holat: kim bugun nima olgan
   const mref = db.doc("meta/push"), ms = await mref.get(), meta = ms.exists ? ms.data() : {};
-  const done = {}; for (const k in meta.done || {}) if (k.startsWith(T.day)) done[k] = 1; // eski kunlarni tozalash
-  const slots = dueSlots(T, done);
-  meta.done = done;
-  if (!slots.length) { await mref.set(meta); return { sent: 0, slots: [] }; }
-
-  let all = null, board = null;
-  const usersOn = async () => all || (all = (await db.collection("users").where("push.on", "==", true).get()).docs);
+  const sentAll = meta.sent || {};
+  meta.rank = meta.rank && meta.rank.week === T.week ? meta.rank : { week: T.week, r: {}, at: "" };
+  const users = (await db.collection("users").where("push.on", "==", true).get()).docs;
+  let board = null;
   const getBoard = async () => {
     if (board) return board;
     const snap = await db.collection("boards").doc(T.week).collection("users").orderBy("wxp", "desc").limit(200).get();
-    board = snap.docs.map(d => Object.assign({ id: d.id }, d.data()));
-    return board;
+    return (board = snap.docs.map(d => Object.assign({ id: d.id }, d.data())));
   };
+  const rankDue = T.hour >= RANK_FROM && T.hour <= RANK_TO && (!meta.rank.at || meta.rank.at < `${T.day}:${pad(T.hour - RANK_EVERY + 1)}`);
+  const weekDue = T.dow === 0 && T.hour >= WEEK_H && T.hour <= LAST_H;
+  let pos = {}; if (rankDue || weekDue) (await getBoard()).forEach((r, i) => { pos[r.id] = i + 1; });
+
   let sent = 0;
   const deliver = async (doc, msg) => {
     const p = doc.data().push || {}, subs = Array.isArray(p.subs) ? p.subs : [];
@@ -124,48 +118,42 @@ async function run({ db, FieldValue, send, now, log = console.log, writeKeyFile 
     if (keep.length !== subs.length) await doc.ref.set({ push: { subs: keep, on: keep.length > 0 } }, { merge: true });
   };
 
-  meta.rank = meta.rank && meta.rank.week === T.week ? meta.rank : { week: T.week, r: {}, sent: {} };
-  for (const slot of slots) {
+  const sentNow = {}, keepRank = {};
+  for (const d of users) {
+    const data = d.data(), p = data.push || {}, h = p.h || 20, name = first(data.name), s = parse(data.s);
+    const got = sentAll[d.id] && typeof sentAll[d.id] === "object" ? sentAll[d.id] : {};
+    const mine = {}; for (const k in got) if (got[k] === T.day) mine[k] = T.day; // faqat bugungisi
     try {
-      if (slot.kind === "streak") {
-        const docs = (await usersOn()).filter(d => (d.data().push || {}).h === slot.h);
-        for (const d of docs) {
-          const p = d.data().push || {}; if (!on(p, "streak")) continue;
-          const msg = streakMsg(first(d.data().name), parse(d.data().s), T); if (msg) await deliver(d, msg);
-        }
-      } else if (slot.kind === "quest") {
-        for (const d of await usersOn()) {
-          const p = d.data().push || {}; if (Math.abs((p.h || 20) - QUEST_H) <= 1) continue; // o'sha payt baribir eslatma oladi
-          const msg = questMsg(first(d.data().name), parse(d.data().s), T, p); if (msg) await deliver(d, msg);
-        }
-      } else if (slot.kind === "rank") {
-        const rows = await getBoard(), pos = {}; rows.forEach((r, i) => { pos[r.id] = i + 1; });
-        const prev = meta.rank.r || {};
-        for (const d of await usersOn()) {
-          const p = d.data().push || {}, me = pos[d.id]; if (!me || !on(p, "rank")) continue;
-          if (prev[d.id] && me > prev[d.id] && meta.rank.sent[d.id] !== T.day) {
-            const above = rows[me - 2];
-            const msg = { t: `🏆 ${above ? first(above.name) + " sizdan o'tib ketdi!" : "Reytingda pastga tushdingiz"}`, b: `Endi ${me}-o'rindasiz. Bitta dars bilan joyingizni qaytarib oling!`, tag: "rank" };
-            await deliver(d, msg); meta.rank.sent[d.id] = T.day;
-          }
-        }
-        const r = {}; rows.forEach((x, i) => { r[x.id] = i + 1; }); meta.rank.r = r;
-      } else if (slot.kind === "week") {
-        const rows = await getBoard(), pos = {}; rows.forEach((r, i) => { pos[r.id] = i + 1; });
-        for (const d of await usersOn()) {
-          const p = d.data().push || {}; if (!on(p, "week")) continue;
-          await deliver(d, weekMsg(first(d.data().name), parse(d.data().s), T, pos[d.id]));
+      // Bir yugurishda bitta foydalanuvchiga ko'pi bilan bitta xabar
+      let msg = null, kind = "";
+      if (weekDue && !mine.week && on(p, "week")) { msg = weekMsg(name, s, T, pos[d.id]); kind = "week"; }
+      if (!msg && T.hour >= h && T.hour <= LAST_H && !mine.streak) {
+        mine.streak = T.day; if (on(p, "streak")) { msg = streakMsg(name, s, T); kind = "streak"; }
+      }
+      if (!msg && T.hour >= QUEST_H && T.hour < h && T.hour <= 21 && !mine.quest && Math.abs(h - QUEST_H) > 1) {
+        mine.quest = T.day; msg = questMsg(name, s, T, p); kind = "quest";
+      }
+      if (!msg && rankDue && !mine.rank && on(p, "rank")) {
+        const me = pos[d.id], was = meta.rank.r[d.id];
+        if (me && was && me > was) {
+          const above = (await getBoard())[me - 2];
+          msg = { t: `🏆 ${above ? first(above.name) + " sizdan o'tib ketdi!" : "Reytingda pastga tushdingiz"}`, b: `Endi ${me}-o'rindasiz. Bitta dars bilan joyingizni qaytarib oling!`, tag: "rank" };
+          kind = "rank";
         }
       }
-      done[slot.key] = 1;
-    } catch (e) { log("bosqich xatosi", slot.key, e.message); }
+      if (msg && kind !== "rank" && rankDue && pos[d.id] && meta.rank.r[d.id] && pos[d.id] > meta.rank.r[d.id]) keepRank[d.id] = meta.rank.r[d.id]; // keyingi safar aytamiz
+      if (msg) { await deliver(d, msg); mine[kind] = T.day; }
+    } catch (e) { log("xato", d.id, e.message); }
+    if (Object.keys(mine).length) sentNow[d.id] = mine;
   }
+  meta.sent = sentNow;
+  if (rankDue) { meta.rank.r = Object.assign({}, pos, keepRank); meta.rank.at = `${T.day}:${pad(T.hour)}`; }
   await mref.set(meta);
-  log("bildirishnoma yuborildi:", sent, "bosqichlar:", slots.map(s => s.key).join(","));
-  return { sent, slots: slots.map(s => s.key) };
+  log("bildirishnoma yuborildi:", sent, "foydalanuvchilar:", users.length);
+  return { sent };
 }
 
-module.exports = { run, tashkent, streakMsg, questMsg, weekMsg, dueSlots, streakInfo };
+module.exports = { run, tashkent, streakMsg, questMsg, weekMsg, streakInfo };
 
 if (require.main === module) {
   const SA = process.env.FIREBASE_SA;
