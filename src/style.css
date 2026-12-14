@@ -640,3 +640,7 @@ button.pst:active, .today button.card:active { transform: scale(.97); }
 .push-perks { padding: 4px 2px; }
 .push-perks li span { display: flex; flex-direction: column; }
 .push-perks li small { color: var(--muted); font-weight: 600; font-size: 13px; }
+/* Oyna ochiqligida orqa fon scroll bo'lmasin */
+body.sheet-lock { position: fixed; left: 0; right: 0; width: 100%; overflow: hidden; }
+.sheet-modal { overscroll-behavior: contain; touch-action: none; }
+.sheet-modal .card { overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; }

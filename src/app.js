@@ -1785,6 +1785,13 @@ ${P.out.map((o, i) => `<h2>${i + 1}. ${esc(o.task)}</h2><pre>${esc(o.sql)}</pre>
     if (st.lesson && !session) { history.back(); return; }
     session = null; tab = st.tab || "home"; openLesson = null; modal = null; renderHome(); window.scrollTo(0, 0);
   });
+  // Pastki oyna ochiq turganda orqa fon qimirlamasin (iPhone'da ham): body'ni joyida qotiramiz
+  let lockY = null, lockTab = "";
+  new MutationObserver(() => {
+    const open = !!document.querySelector(".sheet-modal"), b = document.body;
+    if (open && lockY === null) { lockY = window.scrollY; lockTab = tab; b.classList.add("sheet-lock"); b.style.top = -lockY + "px"; }
+    else if (!open && lockY !== null) { const y = lockY; lockY = null; b.classList.remove("sheet-lock"); b.style.top = ""; window.scrollTo(0, !session && tab === lockTab ? y : 0); }
+  }).observe(document.body, { childList: true });
   load();
   if (S.photo && !S.photoSm) thumbOf(S.photo).then(t => { S.photoSm = t; save(); });
   try { history.replaceState({ tab: "home" }, ""); } catch (e) { /* iframe */ }
