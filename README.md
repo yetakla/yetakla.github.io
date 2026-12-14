@@ -17,6 +17,7 @@ Yangi kasblarni o'zbek tilida, o'yin shaklida o'rganish uchun ilova. Yo'nalishla
 - XP, olov (streak), jonlar, kunlik maqsad, nishonlar
 - Xatolar keyingi darslarda takrorlanadi
 - Progress foydalanuvchi brauzerida saqlanadi, server kerak emas
+- Bildirishnomalar (Web Push): olov, kunlik vazifalar, xatolarni takrorlash, reyting, haftalik natija. Yuboruvchi `bot/push.js` (GitHub Actions, har 15 daqiqa); VAPID kaliti birinchi ishga tushishda Firestore `meta/vapid` ga yoziladi, ochiq qismi `push-key.json` ga
 
 Barcha misollar to'qima ma'lumotlarga asoslangan.
 

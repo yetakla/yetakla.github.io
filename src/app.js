@@ -844,6 +844,7 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
         <div class="srow col"><span class="st"><b>Kunlik maqsad</b><small>Har kuni qancha o'qiysiz?</small></span><div class="gseg">${seg(20, "Yengil")}${seg(50, "Jiddiy")}${seg(100, "Kuchli")}</div></div>
         ${row("Ovoz effektlari", "", `<button class="switch ${S.sound ? "on" : ""}" data-act="sound" aria-label="Ovoz effektlari"></button>`)}
         ${row("Fon musiqasi", "Asosiy sahifa va xaritada tinch kuy", `<button class="switch ${S.music ? "on" : ""}" data-act="music" aria-label="Fon musiqasi"></button>`)}
+        ${pushRow(row)}
         ${tgRow(row)}
         ${canInstall() ? row("Telefonga o'rnatish", "Ilovadek ochiladi, internetsiz ham ishlaydi", `<button class="btn sm" data-act="install">O'rnatish</button>`) : ""}
       </div>
@@ -886,7 +887,7 @@ else if(m.op==="run"){await py.loadPackagesFromImports(m.src);const f=py.globals
       <div class="hello">${mascot(met ? "happy" : "ok")}<div class="say"><b>${esc(hello)}</b><span>${say}</span></div></div>
       ${nx ? `<button class="cont" style="--c:${nx.sec.color}" data-start="${nx.l.id}"><span class="eyebrow">${SUBJ.length > 1 ? esc(curSubj().title) + " · " : ""}${nx.si}-bo'lim</span><b>${esc(nx.l.title)}</b><span class="go">${done ? "Davom etish" : "Boshlash"}</span></button>`
         : `<div class="card cont-done"><b>Kurs tugatildi! 🎉</b><span class="muted">Takrorlash mashqlari bilan bilimni mustahkamlang.</span></div>`}
-      ${installHTML()}
+      ${installHTML() || pushNudgeHTML()}
       ${poolN ? `<button class="card course mist" data-act="mistakes"><span class="ic">${I.repeat}</span><span class="txt"><b>Xatolar ustida ishlash</b><small>${poolN} ta savolni qayta mashq qiling · +1 ❤️ har to'g'ri javobga</small></span><span class="chev">›</span></button>` : ""}
       <div class="today">
         <div class="card"><b>${S.todayXp}<small>/${g}</small></b><span>Bugungi XP</span><i class="bar"><i style="width:${Math.min(100, 100 * S.todayXp / g)}%"></i></i></div>
@@ -1596,6 +1597,123 @@ ${P.out.map((o, i) => `<h2>${i + 1}. ${esc(o.task)}</h2><pre>${esc(o.sql)}</pre>
     return row("Telegram eslatmasi", !u ? "Avval hisobga kiring" : on ? "Ulangan ✓ Har kuni kechqurun eslatadi" : "Dars qilmagan kuni kechqurun eslatadi", u ? `<a class="btn sky sm" href="https://t.me/${esc(bot)}?start=${esc(u.uid)}" target="_blank" rel="noopener">${on ? "Sozlash" : "Ulash"}</a>` : "");
   }
 
+  /* ---------- bildirishnomalar (Web Push) ---------- */
+  const PUSH_T = [["streak", "🔥 Olov eslatmasi", "Dars qilmagan kuningiz, tanlangan vaqtda"], ["quest", "🎯 Kunlik vazifalar", "Soat 13:00 da, vazifalar qolgan bo'lsa"], ["mist", "🔁 Xatolarni takrorlash", "Takrorlash vaqti kelgan savollar bo'lsa"], ["rank", "🏆 Reyting", "Kimdir sizdan o'tib ketsa"], ["week", "📊 Haftalik natija", "Yakshanba, soat 19:00 da"]];
+  const PUSH_H = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+  const pushOk = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && window.isSecureContext !== false;
+  let pushDev = null, pushKey = null, pushSynced = false, pushBusy = false, pushErr = "";
+  const pushOn = () => !!pushDev;
+  const b64u = s => { const b = atob((s + "=".repeat((4 - s.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+  async function pushReg() { return Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error("sw")), 8000))]); }
+  async function pushCur() { try { return await (await pushReg()).pushManager.getSubscription(); } catch (e) { return null; } }
+  // Kirgandan keyin bir marta: shu qurilma obunasi hisobda bormi (endpoint yangilangan bo'lsa qayta yozamiz)
+  async function pushSync() {
+    const C = window.DY_CLOUD, cfg = C && C.pushCfg && C.pushCfg();
+    if (!cfg) { if (C && !C.user()) { pushDev = null; pushSynced = false; } return; }
+    if (pushSynced || !pushOk()) return;
+    pushSynced = true;
+    const sub = Notification.permission === "granted" ? await pushCur() : null;
+    if (!sub) { pushDev = null; return; }
+    const j = sub.toJSON(), subs = cfg.subs || [];
+    if (!subs.some(x => x.endpoint === j.endpoint)) { try { await C.savePush({ subs: subs.concat([{ endpoint: j.endpoint, keys: j.keys }]), h: cfg.h || 20 }); } catch (e) { return; } }
+    pushDev = j.endpoint; if (!session && tab === "profile") renderHome();
+  }
+  async function pushEnable() {
+    const C = window.DY_CLOUD; pushErr = "";
+    // Ruxsat so'rovi bosishning o'zida bo'lishi kerak (iPhone talabi), shuning uchun eng birinchi
+    let perm = Notification.permission;
+    if (perm === "default") { try { perm = await Notification.requestPermission(); } catch (e) { perm = Notification.permission; } }
+    if (perm !== "granted") { pushErr = perm === "denied" ? "blocked" : "Ruxsat berilmadi. Qayta urinib ko'ring."; return false; }
+    pushBusy = true; pushPaint();
+    try {
+      if (!pushKey) { const r = await fetch("push-key.json", { cache: "no-store" }); if (!r.ok) throw new Error("key"); pushKey = (await r.json()).key; }
+      const reg = await pushReg();
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(pushKey) });
+      const j = sub.toJSON(), cfg = C.pushCfg() || {};
+      await C.savePush({ subs: (cfg.subs || []).filter(x => x.endpoint !== j.endpoint).concat([{ endpoint: j.endpoint, keys: j.keys }]), h: cfg.h || 20 });
+      pushDev = j.endpoint;
+      reg.showNotification("Bildirishnomalar yoqildi ✅", { body: `Har kuni soat ${cfg.h || 20}:00 da olovingizni eslatib turaman. Bilag'on 🐦`, icon: "icon-192.png", badge: "badge-72.png", tag: "hello" }).catch(() => {});
+      return true;
+    } catch (e) { pushErr = e && e.message === "key" ? "Bildirishnomalar hali sozlanmoqda. Birozdan keyin qayta urinib ko'ring." : "Yoqib bo'lmadi. Internetni tekshirib, qayta urinib ko'ring."; return false; }
+    finally { pushBusy = false; }
+  }
+  async function pushDisable() {
+    const C = window.DY_CLOUD; pushBusy = true; pushPaint();
+    try {
+      const sub = await pushCur(), ep = (sub && sub.endpoint) || pushDev;
+      if (sub) await sub.unsubscribe().catch(() => {});
+      const cfg = C.pushCfg() || {}; await C.savePush({ subs: (cfg.subs || []).filter(x => x.endpoint !== ep) });
+      pushDev = null;
+    } catch (e) { pushErr = "O'chirib bo'lmadi. Internetni tekshiring."; }
+    finally { pushBusy = false; }
+  }
+  function pushSheetHTML() {
+    const C = window.DY_CLOUD, u = C && C.user(), cfg = (C && C.pushCfg && C.pushCfg()) || {}, h = cfg.h || 20, t = cfg.t || {};
+    const head = `<div class="ph-top"><span class="bell">🔔</span><span><h3>Bildirishnomalar</h3><small class="muted">Olov o'chmasin, vazifalar unutilmasin</small></span></div>`;
+    const close = `<button class="btn ghost" data-act="close-simple">Yopish</button>`;
+    if (!pushOk()) {
+      if (isIOS() && !isStandalone()) return `${head}<p>iPhone'da bildirishnomalar faqat <b>bosh ekranga qo'shilgan</b> Yetakla'da ishlaydi (iOS 16.4 yoki yangiroq).</p><ol class="steps"><li>Safari'da pastdagi <b>Ulashish</b> tugmasini bosing</li><li><b>Bosh ekranga qo'shish</b> ni tanlang</li><li>Yetakla'ni bosh ekrandan oching va shu yerga qayting</li></ol>${close}`;
+      return `${head}<p>Bu brauzer bildirishnomalarni qo'llab-quvvatlamaydi. Chrome yoki Safari'ning yangi versiyasida oching.</p>${close}`;
+    }
+    if (!u) return `${head}<p>Eslatmalar hisobingizga bog'lanadi. Avval Google hisobi bilan kiring.</p><button class="btn gbtn" data-act="cloud-login">${I.google}<span>Google bilan kirish</span></button><small id="cloudst" class="muted" style="text-align:center"></small>${close}`;
+    if (Notification.permission === "denied" || pushErr === "blocked") return `${head}<p>Bildirishnomalar brauzer sozlamalarida bloklangan.</p><p class="muted" style="font-size:15px">${isIOS() ? "iPhone: Sozlamalar → Bildirishnomalar → Yetakla → Ruxsat berish." : "Android: Yetakla belgisini bosib turing → Ilova haqida → Bildirishnomalar → Yoqish. Brauzerda: manzil qatoridagi 🔒 → Bildirishnomalar → Ruxsat."}</p>${close}`;
+    const on = pushOn();
+    const sw = (act, k, v, lbl) => `<button class="switch ${v ? "on" : ""}" data-act="${act}"${k ? ` data-k="${k}"` : ""} aria-label="${esc(lbl)}" ${pushBusy ? "disabled" : ""}></button>`;
+    return `${head}
+      ${on ? "" : `<ul class="perks push-perks">${PUSH_T.map(([, n, d]) => `<li><span><b>${n}</b> <small>${d === PUSH_T[0][2] ? "Dars qilmagan kuni kechqurun" : d}</small></span></li>`).join("")}</ul>`}
+      ${!on ? "" : `<div class="card setlist push-list">
+        <div class="srow"><span class="st"><b>Eslatmalar</b><small>${on ? "Shu qurilmada yoqilgan ✓" : "Shu qurilmada o'chiq"}</small></span>${pushBusy ? `<span class="spin" aria-label="Kuting"></span>` : sw("push-toggle", "", on, "Eslatmalar")}</div>
+        ${on ? `<div class="srow"><span class="st"><b>Eslatma vaqti</b><small>Toshkent vaqti bilan</small></span><select class="psel" data-act="push-h" aria-label="Eslatma vaqti">${PUSH_H.map(x => `<option value="${x}" ${x === h ? "selected" : ""}>${String(x).padStart(2, "0")}:00</option>`).join("")}</select></div>
+        ${PUSH_T.map(([k, n, d]) => `<div class="srow"><span class="st"><b>${n}</b><small>${k === "streak" ? `Dars qilmagan kuni, soat ${h}:00 da` : d}</small></span>${sw("push-t", k, t[k] !== false, n)}</div>`).join("")}` : ""}
+      </div>`}
+      ${pushErr && pushErr !== "blocked" ? `<small class="nm-err">${esc(pushErr)}</small>` : ""}
+      ${on ? `<button class="btn ghost" data-act="push-test">Sinov xabarini yuborish</button>` : `<button class="btn" data-act="push-toggle" ${pushBusy ? "disabled" : ""}>🔔 Yoqish</button>`}
+      ${close}`;
+  }
+  function pushPaint() { const c = document.querySelector(".push-sheet .card"); if (c) c.innerHTML = pushSheetHTML(); }
+  function openPush() {
+    document.querySelectorAll(".sheet-modal").forEach(x => x.remove());
+    const m = document.createElement("div"); m.className = "sheet-modal push-sheet";
+    m.innerHTML = `<div class="card" role="dialog" aria-label="Bildirishnomalar">${pushSheetHTML()}</div>`;
+    m.addEventListener("click", e => { if (e.target === m || e.target.closest('[data-act="close-simple"]')) { m.remove(); if (!session) renderHome(); } });
+    m.addEventListener("change", async e => {
+      const s = e.target.closest('[data-act="push-h"]'); if (!s) return;
+      try { await window.DY_CLOUD.savePush({ h: +s.value }); pushErr = ""; } catch (er) { pushErr = "Saqlab bo'lmadi. Internetni tekshiring."; }
+      pushPaint();
+    });
+    document.body.appendChild(m);
+    if (pushOk() && Notification.permission === "granted" && !pushDev) pushCur().then(s => { const cfg = window.DY_CLOUD && window.DY_CLOUD.pushCfg && window.DY_CLOUD.pushCfg(); if (s && cfg && (cfg.subs || []).some(x => x.endpoint === s.endpoint)) { pushDev = s.endpoint; pushPaint(); } });
+  }
+  async function pushAct(a, t) {
+    if (pushBusy) return;
+    if (a === "push-open") return openPush();
+    if (a === "push-no") { const d = new Date(); d.setDate(d.getDate() + 14); S.pushHide = dayStr(d); save(); renderHome(); return; }
+    if (a === "push-on") { const ok = await pushEnable(); if (ok) { toastNow("Bildirishnomalar yoqildi", "🔔"); renderHome(); } else openPush(); return; }
+    if (a === "push-toggle") { if (pushOn()) await pushDisable(); else await pushEnable(); pushPaint(); return; }
+    if (a === "push-t") {
+      const k = t.dataset.k, cfg = window.DY_CLOUD.pushCfg() || {}, v = !((cfg.t || {})[k] !== false);
+      t.classList.toggle("on", v);
+      try { await window.DY_CLOUD.savePush({ t: { [k]: v } }); pushErr = ""; } catch (e) { pushErr = "Saqlab bo'lmadi. Internetni tekshiring."; }
+      pushPaint(); return;
+    }
+    if (a === "push-test") {
+      try { const reg = await pushReg(); await reg.showNotification("🔥 Olovingiz o'chmasin!", { body: "Shunday ko'rinishda eslatamiz. Bugungi darsni boshlaymizmi?", icon: "icon-192.png", badge: "badge-72.png", tag: "test", data: { u: SITE } }); }
+      catch (e) { pushErr = "Sinov xabarini ko'rsatib bo'lmadi."; pushPaint(); }
+    }
+  }
+  function pushRow(row) {
+    const C = window.DY_CLOUD; if (!C) return "";
+    const cfg = C.pushCfg && C.pushCfg(), on = pushOn();
+    return row("Bildirishnomalar", on ? `Yoqilgan ✓ Har kuni ${(cfg && cfg.h) || 20}:00 atrofida` : "Olov va kunlik vazifalarni eslatib turadi", `<button class="btn sm${on ? " ghost" : ""}" data-act="push-open">${on ? "Sozlash" : "Yoqish"}</button>`);
+  }
+  // Asosiy sahifada bir martalik taklif: faqat o'rnatilgan ilovada, hisobga kirgan va kamida 1 dars qilgan bo'lsa
+  function pushNudgeHTML() {
+    const C = window.DY_CLOUD;
+    if (!C || !C.user() || !pushOk() || !isStandalone() || Notification.permission !== "default" || pushOn() || (S.lessonsDone || 0) < 1 || (S.pushHide && S.pushHide > dayStr())) return "";
+    return `<div class="card install pushn"><span class="ic">🔔</span><span class="txt"><b>Eslatmalarni yoqing</b><small>Olovingiz o'chmasligi uchun kuniga bir marta eslatamiz.</small></span><button class="x" data-act="push-no" aria-label="Yopish">${I.close}</button><button class="btn sm" data-act="push-on">Yoqish</button></div>`;
+  }
+
 
   /* ---------- events ---------- */
   document.addEventListener("click", e => {
@@ -1613,6 +1731,7 @@ ${P.out.map((o, i) => `<h2>${i + 1}. ${esc(o.task)}</h2><pre>${esc(o.sql)}</pre>
     if (t.dataset.goal) { S.goal = +t.dataset.goal; save(); renderHome(); return; }
     if (t.dataset.ogoal) { S.goal = +t.dataset.ogoal; renderOnboard(2); return; }
     const a = t.dataset.act;
+    if (a && a.startsWith("push-")) { pushAct(a, t); return; }
     if (a === "onb-next") return renderOnboard("dir");
     if (a === "onb-dir") { if (t.dataset.subj) { S.subj = subjOf(t.dataset.subj).id; useSubject(S.subj); } return renderOnboard(2); }
     if (a === "subj") { setSubject(t.dataset.subj); tab = "map"; hpush({ tab }); openLesson = null; renderHome(); window.scrollTo(0, 0); return; }
@@ -1675,6 +1794,7 @@ ${P.out.map((o, i) => `<h2>${i + 1}. ${esc(o.task)}</h2><pre>${esc(o.sql)}</pre>
     refresh() {
       if (pendingStart && window.DY_CLOUD && window.DY_CLOUD.user()) { const id = pendingStart; pendingStart = null; closeSheet(); beginLesson(id); return; }
       if (!session && S.onboarded) renderHome();
+      pushSync().then(pushPaint, () => {}); pushPaint();
     } };
   if (window.DY_CLOUD) window.DY_CLOUD.start();
 })();

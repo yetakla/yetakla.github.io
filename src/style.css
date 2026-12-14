@@ -623,3 +623,20 @@ button.stat.fire:active { transform: scale(.94); }
 .cal-f b { color: var(--flame); }
 button.pst { text-align: left; width: 100%; cursor: pointer; }
 button.pst:active, .today button.card:active { transform: scale(.97); }
+
+/* Bildirishnomalar oynasi */
+.push-sheet .ph-top { display: flex; align-items: center; gap: 12px; }
+.push-sheet .ph-top .bell { width: 48px; height: 48px; border-radius: 14px; background: var(--sun-soft); display: grid; place-items: center; font-size: 26px; flex: none; }
+.push-sheet .ph-top h3 { margin: 0; line-height: 1.15; }
+.push-sheet .ph-top small { display: block; font-size: 13px; font-weight: 600; line-height: 1.3; }
+.push-sheet .push-list { padding: 2px 16px; box-shadow: none; }
+.push-sheet .srow .st b { font-size: 15px; }
+.push-sheet .switch:disabled { opacity: .5; }
+.psel { flex: none; font: 800 16px var(--f-body); color: var(--ink); background: var(--bg); border: 2px solid var(--line); border-radius: 12px; padding: 8px 10px; min-height: 44px; }
+.psel:focus-visible { outline: 3px solid var(--sky); outline-offset: 1px; }
+.spin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--green); animation: spin .8s linear infinite; flex: none; margin-right: 13px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.card.install.pushn { border-color: color-mix(in srgb, var(--sun) 55%, var(--line)); }
+.push-perks { padding: 4px 2px; }
+.push-perks li span { display: flex; flex-direction: column; }
+.push-perks li small { color: var(--muted); font-weight: 600; font-size: 13px; }

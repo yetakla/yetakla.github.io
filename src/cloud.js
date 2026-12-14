@@ -4,7 +4,7 @@
   const FIREBASE_CONFIG = g.YETAKLA_FIREBASE || null;
   if (!FIREBASE_CONFIG) return;
   const V = "10.12.2", CDN = "https://www.gstatic.com/firebasejs/" + V + "/";
-  let fb = null, auth = null, db = null, user = null, tgOn = false, fcache = null, refIds = [], status = "idle", timer = null, ready = false, pending = null, isNew = false, bTimer = null, bLast = 0, bSent = "", bcache = null;
+  let fb = null, auth = null, db = null, user = null, tgOn = false, pushCfg = null, fcache = null, refIds = [], status = "idle", timer = null, ready = false, pending = null, isNew = false, bTimer = null, bLast = 0, bSent = "", bcache = null;
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const refresh = () => { if (g.DY_APP && g.DY_APP.refresh) g.DY_APP.refresh(); };
@@ -86,6 +86,7 @@
       const local = g.DY_APP.state();
       isNew = !snap.exists();
       tgOn = !isNew && !!snap.data().tg;
+      pushCfg = !isNew && snap.data().push || null;
       if (!isNew) {
         const remote = JSON.parse(snap.data().s || "{}");
         g.DY_APP.replaceState(merge(local, remote));
@@ -134,6 +135,16 @@
       } catch (e) { return { error: true }; }
     },
     tg: () => tgOn,
+    // Bildirishnomalar sozlamasi: users/{uid}.push = {on, h, t:{streak,quest,mist,rank,week}, subs:[...]}
+    pushCfg: () => (user && ready ? pushCfg || {} : null),
+    async savePush(patch) {
+      if (!user || !fb || !ready) throw new Error("no-user");
+      const cur = pushCfg || {}, next = Object.assign({}, cur, patch);
+      if (patch.t) next.t = Object.assign({}, cur.t || {}, patch.t);
+      next.subs = (next.subs || []).slice(-5); next.on = next.subs.length > 0;
+      await fb.fs.setDoc(fb.fs.doc(db, "users", user.uid), { push: next }, { merge: true });
+      pushCfg = next; return next;
+    },
     nameChanged() { fcache = null; bcache = null; if (user && ready) { pending = g.DY_APP.state(); clearTimeout(timer); push(); pushBoard(true); } },
     friendsCache: () => fcache && user && fcache.uid === user.uid && Date.now() - fcache.t < 60000 ? fcache : null,
     async friends() {
@@ -187,6 +198,6 @@
         }
       } catch (err) { setStatus("idle"); const el = document.getElementById("cloudst"); if (el) el.textContent = "Kirib bo'lmadi. Internetni tekshirib, qayta urinib ko'ring."; }
     }
-    if (b.dataset.act === "cloud-logout") { clearTimeout(timer); if (pending) await push(); if (bTimer) await pushBoard(true); bcache = null; fcache = null; refIds = []; tgOn = false; bSent = ""; try { await fb.au.signOut(auth); } catch (err) { /* */ } }
+    if (b.dataset.act === "cloud-logout") { clearTimeout(timer); if (pending) await push(); if (bTimer) await pushBoard(true); bcache = null; fcache = null; refIds = []; tgOn = false; pushCfg = null; bSent = ""; try { await fb.au.signOut(auth); } catch (err) { /* */ } }
   });
 })(typeof window !== "undefined" ? window : globalThis);
